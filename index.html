@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>自主學習成果：象棋人機模擬製作</title>
+    <style>
+        :root { --cell: 60px; --wood: #e3c08d; }
+        body { display: flex; flex-direction: column; align-items: center; background: #2c3e50; color: white; font-family: "Microsoft JhengHei", sans-serif; }
+        #ui-header { margin: 20px; text-align: center; }
+        #status { font-size: 24px; color: #f1c40f; margin-bottom: 10px; }
+        
+        /* 棋盤視覺設計 (第一週重點) */
+        #board-container { position: relative; padding: 15px; background: #5d4037; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        #board { display: grid; grid-template-columns: repeat(9, var(--cell)); background: var(--wood); border: 2px solid #333; }
+        
+        .cell { 
+            width: var(--cell); height: var(--cell); border: 1px solid rgba(0,0,0,0.1); 
+            display: flex; justify-content: center; align-items: center; cursor: pointer; position: relative;
+        }
+        .selected { background: rgba(255, 255, 0, 0.5) !important; border-radius: 50%; }
+        
+        /* 棋子樣式 (第三週優化) */
+        .piece { 
+            width: 52px; height: 52px; border-radius: 50%; background: #fff; 
+            display: flex; justify-content: center; align-items: center; 
+            font-size: 28px; font-weight: bold; box-shadow: 2px 2px 5px rgba(0,0,0,0.3);
+            z-index: 2; transition: transform 0.2s;
+        }
+        .red { color: #c0392b; border: 3px solid #c0392b; }
+        .black { color: #2c3e50; border: 3px solid #2c3e50; }
+        
+        .controls { margin-top: 20px; }
+        select, button { padding: 8px 15px; font-size: 16px; cursor: pointer; border-radius: 4px; border: none; }
+        button { background: #e67e22; color: white; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div id="ui-header">
+    <h1>象棋人機模擬製作</h1>
+    <div id="status">準備就緒，請紅方開始</div>
+    <div class="controls">
+        難度：<select id="ai-level">
+            <option value="1">簡單 (隨機選步)</option>
+            <option value="2">困難 (權重評分)</option>
+        </select>
+        <button onclick="initGame()">重新開始</button>
+    </div>
+</div>
+
+<div id="board-container">
+    <div id="board"></div>
+</div>
+
+<script>
+// --- 資料結構 (第一週) ---
+const PIECE_NAMES = { 1:'帥', 2:'仕', 3:'相', 4:'馬', 5:'車', 6:'炮', 7:'兵', [-1]:'將', [-2]:'士', [-3]:'象', [-4]:'馬', [-5]:'車', [-6]:'砲', [-7]:'卒' };
+const VALUES = { 1:1000, 5:100, 4:45, 6:45, 2:20, 3:20, 7:10, 0:0 }; // AI 權重 (第三週)
+
+let boardData = [];
+let selected = null;
+let turn = 1; // 1: 紅方, -1: 黑方
+
+function initGame() {
+    boardData = [
+        [-5,-4,-3,-2,-1,-2,-3,-4,-5], [0,0,0,0,0,0,0,0,0], [0,-6,0,0,0,0,0,-6,0], [-7,0,-7,0,-7,0,-7,0,-7], [0,0,0,0,0,0,0,0,0],
+        [0,0,0,0,0,0,0,0,0], [7,0,7,0,7,0,7,0,7], [0,6,0,0,0,0,0,6,0], [0,0,0,0,0,0,0,0,0], [5,4,3,2,1,2,3,4,5]
+    ];
+    turn = 1;
+    selected = null;
+    document.getElementById('status').innerText = "輪到你了 (紅方)";
+    render();
+}
+
+// --- 渲染畫面 (第一週) ---
+function render() {
+    const boardEl = document.getElementById('board');
+    boardEl.innerHTML = '';
+    boardData.forEach((row, y) => row.forEach((p, x) => {
+        const cell = document.createElement('div');
+        cell.className = 'cell' + (selected && selected.x === x && selected.y === y ? ' selected' : '');
+        
+        if (p !== 0) {
+            const pDiv = document.createElement('div');
+            pDiv.className = `piece ${p > 0 ? 'red' : 'black'}`;
+            pDiv.innerText = PIECE_NAMES[p];
+            cell.appendChild(pDiv);
+        }
+        
+        cell.onclick = () => playerClick(x, y);
+        boardEl.appendChild(cell);
+    }));
+}
+
+// --- 規則判斷 (第二週) ---
+function isValidMove(x1, y1, x2, y2) {
+    const p = boardData[y1][x1];
+    const target = boardData[y2][x2];
+    if (target * p > 0) return false; // 同陣營不能互吃
+
+    const dx = Math.abs(x2 - x1);
+    const dy = Math.abs(y2 - y1);
+
+    // 這裡實作馬走日規則 (自主學習的核心演算法)
+    if (Math.abs(p) === 4) {
+        if (dx * dy !== 2) return false;
+        const mx = x1 + (dx === 2 ? (x2 - x1) / 2 : 0);
+        const my = y1 + (dy === 2 ? (y2 - y1) / 2 : 0);
+        if (boardData[my][mx] !== 0) return false; // 拐馬腳
+    }
+    // 其他棋子可在此擴充規則...
+    return true;
+}
+
+// --- 玩家互動 (第一週) ---
+function playerClick(x, y) {
+    if (turn !== 1) return;
+    if (!selected) {
+        if (boardData[y][x] > 0) selected = {x, y};
+    } else {
+        if (isValidMove(selected.x, selected.y, x, y)) {
+            makeMove(selected.x, selected.y, x, y);
+            selected = null;
+            if (turn === -1) setTimeout(aiPlay, 600);
+        } else {
+            selected = (boardData[y][x] > 0) ? {x, y} : null;
+        }
+    }
+    render();
+}
+
+function makeMove(x1, y1, x2, y2) {
+    if (Math.abs(boardData[y2][x2]) === 1) {
+        alert(boardData[y2][x2] > 0 ? "黑方勝！遊戲結束。" : "紅方勝！遊戲結束。");
+        initGame();
+        return;
+    }
+    boardData[y2][x2] = boardData[y1][x1];
+    boardData[y1][x1] = 0;
+    turn *= -1;
+    document.getElementById('status').innerText = turn === 1 ? "輪到你了 (紅方)" : "電腦正在思考中...";
+}
+
+// --- AI 難易度系統 (第三週) ---
+function aiPlay() {
+    let moves = [];
+    for(let y=0; y<10; y++) {
+        for(let x=0; x<9; x++) {
+            if(boardData[y][x] < 0) { // 尋找黑棋
+                for(let ty=0; ty<10; ty++) {
+                    for(let tx=0; tx<9; tx++) {
+                        if(isValidMove(x, y, tx, ty)) {
+                            // 評分：目的地棋子的權重 (困難模式用)
+                            let score = VALUES[Math.abs(boardData[ty][tx])];
+                            moves.push({x1:x, y1:y, x2:tx, y2:ty, s:score});
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (moves.length > 0) {
+        const level = document.getElementById('ai-level').value;
+        let chosen;
+        if (level === "1") {
+            chosen = moves[Math.floor(Math.random() * moves.length)]; // 簡單：隨機
+        } else {
+            moves.sort((a, b) => b.s - a.s); // 困難：找最高分
+            chosen = moves[0];
+        }
+        makeMove(chosen.x1, chosen.y1, chosen.x2, chosen.y2);
+    }
+    render();
+}
+
+initGame();
+</script>
+</body>
+</html>
